@@ -1,11 +1,17 @@
 const { execSync } = require("child_process");
 const axios = require("axios");
+const readline = require("readline");
 require("dotenv").config();
 
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN;
 
 async function main() {
   try {
+    // Prompt for branch name
+    const branchName = await askQuestion(
+      "Enter branch name to push (e.g., PAY-main): "
+    );
+
     // 1. Get repo details
     const repoUrl = execSync("git config --get remote.origin.url", {
       encoding: "utf-8",
@@ -22,11 +28,11 @@ async function main() {
       encoding: "utf-8",
     }).trim();
 
-    let prPrefix = "MYTL";
+    let prPrefix = "PAY";
     if (baseBranch.toLowerCase() === "main") {
-      prPrefix = "MYTL-main";
+      prPrefix = "PAY-main";
     } else if (["sit", "stg"].includes(baseBranch.toLowerCase())) {
-      prPrefix = "MYTL-stg";
+      prPrefix = "PAY-stg";
     }
 
     // 3. Stage and commit changes
@@ -40,28 +46,29 @@ async function main() {
       return;
     }
 
-    const commitMessage = `chore: auto update ${
-      changes.split("\n").length
-    } file(s)`;
-    execSync(`git commit -m "${commitMessage}"`, { stdio: "inherit" });
+    // Build commit message from file names
+    const files = changes.split("\n");
+    const subject = `chore: update ${files.length} file(s)`;
+    const body = `Updated files:\n${files.map((f) => `- ${f}`).join("\n")}`;
+
+    execSync(`git commit -m "${subject}" -m "${body}"`, { stdio: "inherit" });
 
     // 4. Push branch
-    const branchName = "MYTL-main";
-    ensureBranch(branchName);
+    ensureBranch(branchName, baseBranch);
     execSync(
       `git push https://${GITHUB_TOKEN}@github.com/${owner}/${repo}.git ${branchName}`,
       { stdio: "inherit" }
     );
 
     // 5. Create PR
-    const prTitle = `${prPrefix} - ${commitMessage}`;
+    const prTitle = `${prPrefix} - ${subject}`;
     const prRes = await axios.post(
       `https://api.github.com/repos/${owner}/${repo}/pulls`,
       {
         title: prTitle,
         head: branchName,
         base: baseBranch,
-        body: "Automated PR created",
+        body: body,
       },
       {
         headers: {
@@ -70,7 +77,7 @@ async function main() {
         },
       }
     );
-    console.log(`✅ PR created: ${prRes}`);
+
     console.log(`✅ PR created: ${prRes.data.html_url}`);
   } catch (err) {
     console.error("❌ Error:", err.response?.data || err.message);
@@ -81,15 +88,26 @@ main();
 
 function ensureBranch(branchName, baseBranch = "main") {
   try {
-    // Check if branch already exists
     execSync(`git rev-parse --verify ${branchName}`, { stdio: "ignore" });
     console.log(`🔄 Branch "${branchName}" already exists, switching...`);
     execSync(`git checkout ${branchName}`, { stdio: "inherit" });
   } catch (err) {
-    // If not exists, create new branch from base
     console.log(`✨ Creating new branch "${branchName}" from ${baseBranch}...`);
     execSync(`git checkout ${baseBranch}`, { stdio: "inherit" });
     execSync(`git pull origin ${baseBranch}`, { stdio: "inherit" });
     execSync(`git checkout -b ${branchName}`, { stdio: "inherit" });
   }
+}
+
+function askQuestion(query) {
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout,
+  });
+  return new Promise((resolve) =>
+    rl.question(query, (ans) => {
+      rl.close();
+      resolve(ans.trim());
+    })
+  );
 }
