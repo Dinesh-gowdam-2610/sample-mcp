@@ -1,116 +1,160 @@
 const { execSync } = require("child_process");
 const axios = require("axios");
+const readline = require("readline");
 require("dotenv").config();
 
-// 🔒 Hardcoded GitHub token
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN;
 
-console.log("Using GitHub token:", GITHUB_TOKEN); // Ensure the token is set
-
-async function createPullRequest() {
+async function main() {
   try {
-    // 1. Detect changed files
-    const changedFiles = execSync("git status --porcelain", {
-      encoding: "utf-8",
-    })
-      .split("\n")
-      .filter((line) => line.trim() !== "")
-      .map((line) => line.trim().split(" ").pop())
-      .filter(
-        (file) =>
-          file && !file.startsWith("node_modules") && file !== ".gitignore"
-      );
+    // Ask for branch name
+    let branchName = await askQuestion(
+      "Enter branch name to push (or type 'current' to use the current branch): "
+    );
 
-    if (changedFiles.length === 0) {
-      console.log("✅ No changes to commit.");
-      return;
-    }
-
-    // 2. Detect commit type
-    let commitType = "chore";
-    if (changedFiles.some((f) => f.endsWith(".js") || f.endsWith(".ts"))) {
-      commitType = "feat(js)";
-    } else if (changedFiles.some((f) => f.endsWith(".json"))) {
-      commitType = "config";
-    } else if (changedFiles.some((f) => f.endsWith(".md"))) {
-      commitType = "docs";
-    }
-
-    const commitMessage = `${commitType}: update ${changedFiles.length} file(s)`;
-
-    // 3. Add & commit
-    execSync(`git add ${changedFiles.join(" ")}`, { stdio: "inherit" });
-    execSync(`git commit -m "${commitMessage}"`, { stdio: "inherit" });
-
-    // 4. Get repo info
+    // 1. Get repo details
     const repoUrl = execSync("git config --get remote.origin.url", {
       encoding: "utf-8",
     }).trim();
-    const httpsRepoUrl = repoUrl
-      .replace(/^git@github.com:/, "https://github.com/")
-      .replace(
-        /^https:\/\/github.com\//,
-        `https://${GITHUB_TOKEN}@github.com/`
-      );
 
-    // 5. Extract owner/repo
     const cleanRepoUrl = repoUrl
       .replace(/^git@github.com:/, "")
       .replace(/^https:\/\/github.com\//, "")
       .replace(/\.git$/, "");
-
     const [owner, repo] = cleanRepoUrl.split("/");
 
-    // 6. Get default branch
-    const repoRes = await axios.get(
-      `https://api.github.com/repos/${owner}/${repo}`,
-      {
-        headers: { Authorization: `token ${GITHUB_TOKEN}` },
-      }
-    );
-    const baseBranch = repoRes.data.default_branch || "main";
+    // 2. Detect base branch & current branch
+    const baseBranch = execSync("git rev-parse --abbrev-ref HEAD", {
+      encoding: "utf-8",
+    }).trim();
 
-    // 7. Create new branch from base branch
-    const branchName = `MYTL-${baseBranch.toLowerCase()}:auto/pr/${Date.now()}`;
-    execSync(`git fetch origin ${baseBranch}`, { stdio: "inherit" });
-    execSync(`git checkout -b "${branchName}" origin/${baseBranch}`, {
-      stdio: "inherit",
-    });
-
-    // 8. Push new branch
-    execSync(`git push ${httpsRepoUrl} "${branchName}"`, { stdio: "inherit" });
-
-    // 9. PR Title logic
-    const prPrefix = `MYTL-${baseBranch.toLowerCase()}`;
-    const prTitle = `${prPrefix}: ${commitMessage}`;
-
-    // 10. Create PR
-    const prRes = await axios.post(
-      `https://api.github.com/repos/${owner}/${repo}/pulls`,
-      {
-        title: prTitle,
-        head: branchName,
-        base: baseBranch,
-        body: "Automated PR created 🚀",
-      },
-      {
-        headers: {
-          Authorization: `token ${GITHUB_TOKEN}`,
-          Accept: "application/vnd.github.v3+json",
-        },
-      }
-    );
-
-    console.log(`✅ PR created: ${prRes.data.html_url}`);
-  } catch (err) {
-    console.error(err.message);
-    if (err.response) {
-      console.error(
-        `GitHub API error: ${err.response.status} ${err.response.statusText}`
-      );
+    if (branchName.toLowerCase() === "current") {
+      branchName = baseBranch;
+      console.log(`🔄 Using current branch: ${branchName}`);
     }
-    process.exit(1);
+
+    let prPrefix = "PAY";
+    if (baseBranch.toLowerCase() === "main") {
+      prPrefix = "PAY-main";
+    } else if (["sit", "stg"].includes(baseBranch.toLowerCase())) {
+      prPrefix = "PAY-stg";
+    }
+
+    // 3. Stage and commit changes (excluding unwanted files)
+    execSync("git add .", { stdio: "inherit" });
+    execSync(
+      "git reset package.json package-lock.json node_modules .env* .gitignore",
+      {
+        stdio: "inherit",
+      }
+    );
+
+    const changes = execSync("git diff --cached --name-only", {
+      encoding: "utf-8",
+    }).trim();
+
+    if (!changes) {
+      console.log("⚠️ No valid changes detected. Nothing to commit or push.");
+      return;
+    }
+
+    // Build commit message from file names
+    const files = changes.split("\n");
+    const subject = `chore: update ${files.length} file(s)`;
+    const body = `Updated files:\n${files.map((f) => `- ${f}`).join("\n")}`;
+
+    execSync(`git commit -m "${subject}" -m "${body}"`, { stdio: "inherit" });
+
+    // **Push publish branch once before feature branch**
+    pushPublishBranchOnce();
+
+    // 4. Ensure and push branch (only if not 'current')
+    if (branchName !== baseBranch) {
+      ensureBranch(branchName, baseBranch);
+    }
+
+    execSync(
+      `git push https://${GITHUB_TOKEN}@github.com/${owner}/${repo}.git ${branchName}`,
+      { stdio: "inherit" }
+    );
+
+    // // 5. Create PR
+    // const prTitle = `${prPrefix} - ${subject}`;
+    // const prRes = await axios.post(
+    //   `https://api.github.com/repos/${owner}/${repo}/pulls`,
+    //   {
+    //     title: prTitle,
+    //     head: branchName,
+    //     base: baseBranch,
+    //     body: body,
+    //   },
+    //   {
+    //     headers: {
+    //       Authorization: `token ${GITHUB_TOKEN}`,
+    //       Accept: "application/vnd.github.v3+json",
+    //     },
+    //   }
+    // );
+
+    // console.log(`✅ PR created: ${prRes.data.html_url}`);
+  } catch (err) {
+    console.error("❌ Error:", err.response?.data || err.message);
   }
 }
 
-createPullRequest();
+main();
+
+function ensureBranch(branchName, baseBranch = "main") {
+  try {
+    execSync(`git rev-parse --verify ${branchName}`, { stdio: "ignore" });
+    console.log(`🔄 Branch "${branchName}" already exists, switching...`);
+    execSync(`git checkout ${branchName}`, { stdio: "inherit" });
+  } catch (err) {
+    console.log(`✨ Creating new branch "${branchName}" from ${baseBranch}...`);
+    execSync(`git checkout ${baseBranch}`, { stdio: "inherit" });
+    execSync(`git pull origin ${baseBranch}`, { stdio: "inherit" });
+    execSync(`git checkout -b ${branchName}`, { stdio: "inherit" });
+  }
+}
+
+function pushPublishBranchOnce() {
+  const publishBranch = "publish";
+  let previousBranch = "";
+
+  try {
+    // Get current branch before switching
+    previousBranch = execSync("git rev-parse --abbrev-ref HEAD", {
+      encoding: "utf-8",
+    }).trim();
+
+    // Check if publish branch exists
+    execSync(`git rev-parse --verify ${publishBranch}`, { stdio: "ignore" });
+    console.log(`🔄 "publish" branch exists. Switching...`);
+    execSync(`git checkout ${publishBranch}`, { stdio: "inherit" });
+  } catch (err) {
+    console.log(`✨ Creating new "publish" branch...`);
+    execSync(`git checkout -b ${publishBranch}`, { stdio: "inherit" });
+  }
+
+  // Push the publish branch
+  execSync(`git push origin ${publishBranch}`, { stdio: "inherit" });
+  console.log(`✅ "publish" branch pushed.`);
+
+  // Switch back to previous branch
+  if (previousBranch && previousBranch !== publishBranch) {
+    execSync(`git checkout ${previousBranch}`, { stdio: "inherit" });
+  }
+}
+
+function askQuestion(query) {
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout,
+  });
+  return new Promise((resolve) =>
+    rl.question(query, (ans) => {
+      rl.close();
+      resolve(ans.trim());
+    })
+  );
+}

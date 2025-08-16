@@ -1,0 +1,10 @@
+{
+	"servers": {
+		"github-push-branch": {
+			"type": "stdio",
+			"command": "github-push-branch",
+			"args": []
+		}
+	},
+	"inputs": []
+}
