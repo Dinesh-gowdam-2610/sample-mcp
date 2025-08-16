@@ -4,6 +4,7 @@ const axios = require("axios");
 // 🔒 Hardcoded GitHub token
 const GITHUB_TOKEN = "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";
 
+// Ensure the token is set
 async function createPullRequest() {
   try {
     // 1. Detect changed files
