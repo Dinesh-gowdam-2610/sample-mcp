@@ -6,7 +6,6 @@ require("dotenv").config();
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN;
 
 console.log("Using GitHub token:", GITHUB_TOKEN); // Ensure the token is set
-// Ensure the token is set
 
 async function createPullRequest() {
   try {
@@ -43,10 +42,7 @@ async function createPullRequest() {
     execSync(`git add ${changedFiles.join(" ")}`, { stdio: "inherit" });
     execSync(`git commit -m "${commitMessage}"`, { stdio: "inherit" });
 
-    // 4. Create new branch & push
-    const branchName = `auto/pr/${Date.now()}`;
-    execSync(`git checkout -b ${branchName}`, { stdio: "inherit" });
-
+    // 4. Get repo info
     const repoUrl = execSync("git config --get remote.origin.url", {
       encoding: "utf-8",
     }).trim();
@@ -56,8 +52,6 @@ async function createPullRequest() {
         /^https:\/\/github.com\//,
         `https://${GITHUB_TOKEN}@github.com/`
       );
-
-    execSync(`git push ${httpsRepoUrl} ${branchName}`, { stdio: "inherit" });
 
     // 5. Extract owner/repo
     const cleanRepoUrl = repoUrl
@@ -76,17 +70,21 @@ async function createPullRequest() {
     );
     const baseBranch = repoRes.data.default_branch || "main";
 
-    // 7. PR Title logic
-    let prPrefix = "MYTL";
-    if (baseBranch.toLowerCase() === "main") {
-      prPrefix = "MYTL-main";
-    } else if (["sit", "stg"].includes(baseBranch.toLowerCase())) {
-      prPrefix = "MYTL-stg";
-    }
+    // 7. Create new branch from base branch
+    const branchName = `MYTL-${baseBranch.toLowerCase()}:auto/pr/${Date.now()}`;
+    execSync(`git fetch origin ${baseBranch}`, { stdio: "inherit" });
+    execSync(`git checkout -b "${branchName}" origin/${baseBranch}`, {
+      stdio: "inherit",
+    });
 
+    // 8. Push new branch
+    execSync(`git push ${httpsRepoUrl} "${branchName}"`, { stdio: "inherit" });
+
+    // 9. PR Title logic
+    const prPrefix = `MYTL-${baseBranch.toLowerCase()}`;
     const prTitle = `${prPrefix}: ${commitMessage}`;
 
-    // 8. Create PR
+    // 10. Create PR
     const prRes = await axios.post(
       `https://api.github.com/repos/${owner}/${repo}/pulls`,
       {
@@ -105,7 +103,13 @@ async function createPullRequest() {
 
     console.log(`✅ PR created: ${prRes.data.html_url}`);
   } catch (err) {
-    console.error("❌ Error:", err.message);
+    console.error(err.message);
+    if (err.response) {
+      console.error(
+        `GitHub API error: ${err.response.status} ${err.response.statusText}`
+      );
+    }
+    process.exit(1);
   }
 }
 
