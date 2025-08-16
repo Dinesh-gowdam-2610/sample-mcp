@@ -54,14 +54,14 @@ async function main() {
     );
 
     // 5. Create PR
-    const prTitle = `${prPrefix}: ${commitMessage}`;
+    const prTitle = `${prPrefix} - ${commitMessage}`;
     const prRes = await axios.post(
       `https://api.github.com/repos/${owner}/${repo}/pulls`,
       {
         title: prTitle,
         head: branchName,
         base: baseBranch,
-        body: "Automated PR created 🚀",
+        body: "Automated PR created",
       },
       {
         headers: {
@@ -70,7 +70,7 @@ async function main() {
         },
       }
     );
-
+    console.log(`✅ PR created: ${prRes}`);
     console.log(`✅ PR created: ${prRes.data.html_url}`);
   } catch (err) {
     console.error("❌ Error:", err.response?.data || err.message);
