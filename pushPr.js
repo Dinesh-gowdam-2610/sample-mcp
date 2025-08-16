@@ -7,9 +7,9 @@ const GITHUB_TOKEN = process.env.GITHUB_TOKEN;
 
 async function main() {
   try {
-    // Prompt for branch name
-    const branchName = await askQuestion(
-      "Enter branch name to push (e.g., PAY-main): "
+    // Ask for branch name
+    let branchName = await askQuestion(
+      "Enter branch name to push (or type 'current' to use the current branch): "
     );
 
     // 1. Get repo details
@@ -23,10 +23,15 @@ async function main() {
       .replace(/\.git$/, "");
     const [owner, repo] = cleanRepoUrl.split("/");
 
-    // 2. Detect base branch
+    // 2. Detect base branch & current branch
     const baseBranch = execSync("git rev-parse --abbrev-ref HEAD", {
       encoding: "utf-8",
     }).trim();
+
+    if (branchName.toLowerCase() === "current") {
+      branchName = baseBranch;
+      console.log(`🔄 Using current branch: ${branchName}`);
+    }
 
     let prPrefix = "PAY";
     if (baseBranch.toLowerCase() === "main") {
@@ -35,14 +40,19 @@ async function main() {
       prPrefix = "PAY-stg";
     }
 
-    // 3. Stage and commit changes
+    // 3. Stage and commit changes (excluding unwanted files)
+    // 3. Stage and commit changes (excluding unwanted files)
     execSync("git add .", { stdio: "inherit" });
+    execSync("git reset package.json package-lock.json .env* .gitignore", {
+      stdio: "inherit",
+    });
+
     const changes = execSync("git diff --cached --name-only", {
       encoding: "utf-8",
     }).trim();
 
     if (!changes) {
-      console.log("⚠️ No changes detected. Nothing to commit or push.");
+      console.log("⚠️ No valid changes detected. Nothing to commit or push.");
       return;
     }
 
@@ -53,8 +63,11 @@ async function main() {
 
     execSync(`git commit -m "${subject}" -m "${body}"`, { stdio: "inherit" });
 
-    // 4. Push branch
-    ensureBranch(branchName, baseBranch);
+    // 4. Ensure and push branch (only if not 'current')
+    if (branchName !== baseBranch) {
+      ensureBranch(branchName, baseBranch);
+    }
+
     execSync(
       `git push https://${GITHUB_TOKEN}@github.com/${owner}/${repo}.git ${branchName}`,
       { stdio: "inherit" }
