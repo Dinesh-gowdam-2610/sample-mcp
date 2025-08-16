@@ -12,7 +12,6 @@ const server = new McpServer({
 // 🔒 Hardcoded GitHub token (replace with your real PAT)
 const GITHUB_TOKEN = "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";
 
-
 server.registerTool(
   "create_pull_request",
   {
