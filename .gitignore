@@ -1,9 +1,5 @@
 node_modules
 package-lock.json
-.vscode
-.vscode-test
-build
-dist
 .env
 package.json
 README.md
