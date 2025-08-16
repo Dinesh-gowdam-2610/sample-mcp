@@ -5,7 +5,7 @@ require("dotenv").config();
 
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN;
 
-async function main() {
+const main = async () => {
   try {
     // Ask for branch name
     let branchName = await askQuestion(
@@ -42,9 +42,12 @@ async function main() {
 
     // 3. Stage and commit changes (excluding unwanted files)
     execSync("git add .", { stdio: "inherit" });
-    execSync("git reset package.json package-lock.json .env* .gitignore", {
-      stdio: "inherit",
-    });
+    execSync(
+      "git reset package.json package-lock.json node_modules .env* .gitignore",
+      {
+        stdio: "inherit",
+      }
+    );
 
     const changes = execSync("git diff --cached --name-only", {
       encoding: "utf-8",
@@ -62,6 +65,9 @@ async function main() {
 
     execSync(`git commit -m "${subject}" -m "${body}"`, { stdio: "inherit" });
 
+    // **Push publish branch once before feature branch**
+    pushPublishBranchOnce();
+
     // 4. Ensure and push branch (only if not 'current')
     if (branchName !== baseBranch) {
       ensureBranch(branchName, baseBranch);
@@ -72,29 +78,29 @@ async function main() {
       { stdio: "inherit" }
     );
 
-    // 5. Create PR
-    const prTitle = `${prPrefix} - ${subject}`;
-    const prRes = await axios.post(
-      `https://api.github.com/repos/${owner}/${repo}/pulls`,
-      {
-        title: prTitle,
-        head: branchName,
-        base: baseBranch,
-        body: body,
-      },
-      {
-        headers: {
-          Authorization: `token ${GITHUB_TOKEN}`,
-          Accept: "application/vnd.github.v3+json",
-        },
-      }
-    );
+    // // 5. Create PR
+    // const prTitle = `${prPrefix} - ${subject}`;
+    // const prRes = await axios.post(
+    //   `https://api.github.com/repos/${owner}/${repo}/pulls`,
+    //   {
+    //     title: prTitle,
+    //     head: branchName,
+    //     base: baseBranch,
+    //     body: body,
+    //   },
+    //   {
+    //     headers: {
+    //       Authorization: `token ${GITHUB_TOKEN}`,
+    //       Accept: "application/vnd.github.v3+json",
+    //     },
+    //   }
+    // );
 
-    console.log(`✅ PR created: ${prRes.data.html_url}`);
+    // console.log(`✅ PR created: ${prRes.data.html_url}`);
   } catch (err) {
     console.error("❌ Error:", err.response?.data || err.message);
   }
-}
+};
 
 main();
 
@@ -111,6 +117,35 @@ function ensureBranch(branchName, baseBranch = "main") {
   }
 }
 
+function pushPublishBranchOnce() {
+  const publishBranch = "publish";
+  let previousBranch = "";
+
+  try {
+    // Get current branch before switching
+    previousBranch = execSync("git rev-parse --abbrev-ref HEAD", {
+      encoding: "utf-8",
+    }).trim();
+
+    // Check if publish branch exists
+    execSync(`git rev-parse --verify ${publishBranch}`, { stdio: "ignore" });
+    console.log(`🔄 "publish" branch exists. Switching...`);
+    execSync(`git checkout ${publishBranch}`, { stdio: "inherit" });
+  } catch (err) {
+    console.log(`✨ Creating new "publish" branch...`);
+    execSync(`git checkout -b ${publishBranch}`, { stdio: "inherit" });
+  }
+
+  // Push the publish branch
+  execSync(`git push origin ${publishBranch}`, { stdio: "inherit" });
+  console.log(`✅ "publish" branch pushed.`);
+
+  // Switch back to previous branch
+  if (previousBranch && previousBranch !== publishBranch) {
+    execSync(`git checkout ${previousBranch}`, { stdio: "inherit" });
+  }
+}
+
 function askQuestion(query) {
   const rl = readline.createInterface({
     input: process.stdin,
@@ -123,3 +158,5 @@ function askQuestion(query) {
     })
   );
 }
+// At the end of the file
+module.exports = { main };
