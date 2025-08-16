@@ -19,10 +19,10 @@ server.registerTool(
   async () => {
     try {
       // Call the pushPr.js main function and get PR link
-      const prLink = await pushPrMain(); // ensure pushPr.js main() returns the PR URL
+      await pushPrMain(); // ensure pushPr.js main() returns the PR URL
 
       return {
-        content: [{ type: "text", text: `✅ PR created: ${prLink}` }],
+        content: [{ type: "text", text: `✅ PR created successfully` }],
       };
     } catch (err: any) {
       return {
