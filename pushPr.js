@@ -29,15 +29,21 @@ async function main() {
       prPrefix = "MYTL-stg";
     }
 
-    // 3. Commit changes
+    // 3. Stage and commit changes
     execSync("git add .", { stdio: "inherit" });
-    const commitMessage = `chore: auto update`;
-    execSync(
-      `git commit -m "${commitMessage}" || echo "No changes to commit"`,
-      {
-        stdio: "inherit",
-      }
-    );
+    const changes = execSync("git diff --cached --name-only", {
+      encoding: "utf-8",
+    }).trim();
+
+    if (!changes) {
+      console.log("⚠️ No changes detected. Nothing to commit or push.");
+      return;
+    }
+
+    const commitMessage = `chore: auto update ${
+      changes.split("\n").length
+    } file(s)`;
+    execSync(`git commit -m "${commitMessage}"`, { stdio: "inherit" });
 
     // 4. Push branch
     const branchName = `auto/pr-${Date.now()}`;
@@ -59,7 +65,7 @@ async function main() {
       },
       {
         headers: {
-          Authorization: `${GITHUB_TOKEN}`,
+          Authorization: `token ${GITHUB_TOKEN}`,
           Accept: "application/vnd.github.v3+json",
         },
       }
