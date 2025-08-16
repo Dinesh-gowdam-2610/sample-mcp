@@ -41,7 +41,6 @@ async function main() {
     }
 
     // 3. Stage and commit changes (excluding unwanted files)
-    // 3. Stage and commit changes (excluding unwanted files)
     execSync("git add .", { stdio: "inherit" });
     execSync("git reset package.json package-lock.json .env* .gitignore", {
       stdio: "inherit",
