@@ -2,7 +2,7 @@ const { execSync } = require("child_process");
 const axios = require("axios");
 
 // 🔒 Hardcoded GitHub token
-const GITHUB_TOKEN = "XXX";
+const GITHUB_TOKEN = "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";
 
 async function createPullRequest() {
   try {
