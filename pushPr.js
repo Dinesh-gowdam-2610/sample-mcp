@@ -46,8 +46,8 @@ async function main() {
     execSync(`git commit -m "${commitMessage}"`, { stdio: "inherit" });
 
     // 4. Push branch
-    const branchName = `MYTL-main`;
-    execSync(`git checkout -b ${branchName}`, { stdio: "inherit" });
+    const branchName = "MYTL-main";
+    ensureBranch(branchName);
     execSync(
       `git push https://${GITHUB_TOKEN}@github.com/${owner}/${repo}.git ${branchName}`,
       { stdio: "inherit" }
@@ -78,3 +78,18 @@ async function main() {
 }
 
 main();
+
+function ensureBranch(branchName, baseBranch = "main") {
+  try {
+    // Check if branch already exists
+    execSync(`git rev-parse --verify ${branchName}`, { stdio: "ignore" });
+    console.log(`🔄 Branch "${branchName}" already exists, switching...`);
+    execSync(`git checkout ${branchName}`, { stdio: "inherit" });
+  } catch (err) {
+    // If not exists, create new branch from base
+    console.log(`✨ Creating new branch "${branchName}" from ${baseBranch}...`);
+    execSync(`git checkout ${baseBranch}`, { stdio: "inherit" });
+    execSync(`git pull origin ${baseBranch}`, { stdio: "inherit" });
+    execSync(`git checkout -b ${branchName}`, { stdio: "inherit" });
+  }
+}
