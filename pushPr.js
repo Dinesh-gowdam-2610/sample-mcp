@@ -65,7 +65,7 @@ async function main() {
       },
       {
         headers: {
-          Authorization: `token ${GITHUB_TOKEN}`,
+          Authorization: `${GITHUB_TOKEN}`,
           Accept: "application/vnd.github.v3+json",
         },
       }
